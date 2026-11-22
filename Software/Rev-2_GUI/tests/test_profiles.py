@@ -1,7 +1,3 @@
-"""Run from Rev-2_GUI with: python tests/test_profiles.py
-    A test for a disconnected FT232H, used to test the connection to the device
-"""
-
 import sys
 import unittest
 from pathlib import Path
@@ -31,7 +27,6 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(profiles.ATTN_MUX, {0: 0, 1: 1, 2: 2, 3: 3})
 
     # Check if the FT232H SPI connection opens and closes.
-        # Check if the FT232H SPI connection opens and closes.
     def test_ft232h_connection(self):
         controller = ArrayController()
         try:
@@ -54,6 +49,41 @@ class StartupTests(unittest.TestCase):
         # Checks that the controller released its SPI and GPIO references.
         self.assertIsNone(controller.spi)
         self.assertEqual(controller.gpio, {})
-        
+
+    # Checks SPI commands, input validation, and decoder release on an isolated FT232H.
+    def test_spi_commands(self):
+        controller = ArrayController()
+        try:
+            controller.connect()
+
+            # Checks that SPI commands are blocked before the rail enable is asserted.
+            for command in (controller.send_phase, controller.send_attn):
+                with self.subTest(command=command.__name__, state="power off"):
+                    with self.assertRaises(RuntimeError):
+                        command(0, 0)
+
+            controller.power_on()
+
+            for command, maximum in ((controller.send_phase, 63), (controller.send_attn, 127)):
+                # Checks both valid endpoints on every channel.
+                for channel in range(4):
+                    for value in (0, maximum):
+                        with self.subTest(command=command.__name__, channel=channel, value=value):
+                            command(channel, value)
+                            self.assertFalse(controller.gpio["g1"].value)
+
+                # Checks invalid channels and values are rejected.
+                for channel, value in ((-1, 0), (4, 0), (0, -1), (0, maximum + 1), (0, 1.5)):
+                    with self.subTest(command=command.__name__, channel=channel, value=value):
+                        with self.assertRaises(ValueError):
+                            command(channel, value)
+                        self.assertFalse(controller.gpio["g1"].value)
+        finally:
+            controller.close()
+
+        # Checks cleanup and that closing twice is harmless.
+        self.assertIsNone(controller.spi)
+        self.assertEqual(controller.gpio, {})
+        controller.close()
 if __name__ == "__main__":
     unittest.main(verbosity=2)
