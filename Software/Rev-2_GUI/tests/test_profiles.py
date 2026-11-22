@@ -31,19 +31,29 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(profiles.ATTN_MUX, {0: 0, 1: 1, 2: 2, 3: 3})
 
     # Check if the FT232H SPI connection opens and closes.
+        # Check if the FT232H SPI connection opens and closes.
     def test_ft232h_connection(self):
         controller = ArrayController()
         try:
             controller.connect()
-            self.assertIsNotNone(
-                controller.spi,
-                "connect() returned without creating an SPI connection",
-            )
+            import digitalio
+
+            self.assertIsNotNone(controller.spi)
+
+            # Checks that all eight GPIO objects were created.
+            self.assertEqual(set(controller.gpio), {"g1", "vpf", "v_en", "tr", "a", "b", "c", "dev_id"})
+
+            # Checks output direction and the reported initial LOW state.
+            for name, pin in controller.gpio.items():
+                with self.subTest(pin=name):
+                    self.assertEqual(pin.direction, digitalio.Direction.OUTPUT)
+                    self.assertFalse(pin.value)
         finally:
             controller.close()
 
+        # Checks that the controller released its SPI and GPIO references.
         self.assertIsNone(controller.spi)
-
-
+        self.assertEqual(controller.gpio, {})
+        
 if __name__ == "__main__":
     unittest.main(verbosity=2)
